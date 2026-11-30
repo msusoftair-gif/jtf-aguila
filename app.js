@@ -178,10 +178,17 @@ const TOWERS = [
   { id: 'B', x: 772, y: 338, col: '#ffb000' },
   { id: 'C', x: 372, y: 610, col: '#ff4fd8' }
 ];
+const ROADS = [['hacienda', 'motel'], ['motel', 'officina'], ['officina', 'molo'], ['molo', 'mercato'], ['mercato', 'pista'], ['pista', 'chiesa'],
+  ['chiesa', 'hacienda'], ['chiesa', 'cantina'], ['cantina', 'motel'], ['cantina', 'mercato'], ['cantina', 'officina']];
 const METRI = 4.5; // metri per unità di mappa
 const TATS = [{ w: 'SCORPIONE', e: '🦂' }, { w: 'SERPENTE', e: '🐍' }, { w: 'TESCHIO', e: '💀' },
   { w: 'ROSA', e: '🌹' }, { w: 'AQUILA', e: '🦅' }, { w: 'PUGNALE', e: '🗡️' }];
 const B = id => BUILDINGS.find(b => b.id === id);
+function roadQ(i) { const p = B(ROADS[i][0]), q = B(ROADS[i][1]); return { p, q, mx: (p.x + q.x) / 2 + (i % 2 ? 30 : -30), my: (p.y + q.y) / 2 + (i % 3 ? -25 : 25) }; }
+function roadPt(i, t) { const { p, q, mx, my } = roadQ(i), u = 1 - t; return [u * u * p.x + 2 * u * t * mx + t * t * q.x, u * u * p.y + 2 * u * t * my + t * t * q.y]; }
+function roadIdx(a, b) { return ROADS.findIndex(([x, y]) => (x === a && y === b) || (x === b && y === a)); }
+// strada percorsa da a verso b (stessa curva, verso giusto)
+function roadPath(a, b) { const i = roadIdx(a, b), g = roadQ(i), [p, q] = ROADS[i][0] === a ? [g.p, g.q] : [g.q, g.p]; return mpath(`M${p.x} ${p.y} Q${g.mx} ${g.my} ${q.x} ${q.y}`); }
 function rot(s, k) {
   const kl = ((k % 26) + 26) % 26, kd = ((k % 10) + 10) % 10;
   return s.replace(/[A-Z0-9]/g, ch => {
@@ -280,11 +287,9 @@ function contours() {
   });
   return out;
 }
-function mapSVG() {
+function mapSVG(fuga) {
   MAPV = isPortraitMap();
-  const roads = [['hacienda', 'motel'], ['motel', 'officina'], ['officina', 'molo'], ['molo', 'mercato'], ['mercato', 'pista'], ['pista', 'chiesa'],
-    ['chiesa', 'hacienda'], ['chiesa', 'cantina'], ['cantina', 'motel'], ['cantina', 'mercato'], ['cantina', 'officina']]
-    .map(([a, b], i) => { const p = B(a), q = B(b), mx = (p.x + q.x) / 2 + (i % 2 ? 30 : -30), my = (p.y + q.y) / 2 + (i % 3 ? -25 : 25); return mpath(`M${p.x} ${p.y} Q${mx} ${my} ${q.x} ${q.y}`); });
+  const roads = ROADS.map((_, i) => { const g = roadQ(i); return mpath(`M${g.p.x} ${g.p.y} Q${g.mx} ${g.my} ${g.q.x} ${g.q.y}`); });
   const river = mpath('M-60 455 C120 430 180 480 300 470 S470 400 610 420 S760 520 840 560 S960 600 1060 590');
   const vb = MAPV ? '36 74 640 862' : '0 0 1000 640';
   const [vx, vy, vw, vh] = vb.split(' ').map(Number);
@@ -310,8 +315,8 @@ function mapSVG() {
       ${roads.map(d => `<path d="${d}" stroke="rgba(215,246,255,.10)" stroke-width="9"/><path d="${d}" stroke="rgba(215,246,255,.22)" stroke-width="1.2" stroke-dasharray="8 10"/>`).join('')}
     </g>
     <g fill="rgba(109,141,160,.8)" font-size="11" font-family="Menlo,monospace">${grid}</g>
-    <g id="rings"></g>
-    ${TOWERS.map(t => { const [x, y] = MP(t.x, t.y); return `<g class="tower" transform="translate(${x} ${y})" color="${t.col}">
+    <g id="rings"></g><g id="trail"></g>
+    ${fuga ? '' : TOWERS.map(t => { const [x, y] = MP(t.x, t.y); return `<g class="tower" transform="translate(${x} ${y})" color="${t.col}">
       <circle r="18" fill="${t.col}" opacity=".08"/>
       <path d="M0 -20 L-10 12 M0 -20 L10 12 M-6 0 H6 M-8 7 H8" stroke="${t.col}" stroke-width="2" fill="none"/>
       <circle cy="-21" r="3.5" fill="${t.col}" filter="url(#glow)"/>
@@ -321,7 +326,7 @@ function mapSVG() {
       <circle class="hit" r="${MAPV ? 52 : 34}"/><circle class="pulse" r="12"/>
       <rect class="ico" x="-10" y="-10" width="20" height="20" rx="3"/>
       <text class="lbl" y="${!MAPV && b.y > 590 ? -20 : MAPV ? 38 : 32}">${esc((MAPV ? b.corto : b.nome).toUpperCase())}</text></g>`; }).join('')}
-    <g id="cross" class="cross"></g>
+    <g id="cross" class="cross"></g><g id="posts"></g><g id="cams"></g><g id="car"></g>
     <g transform="${comp}" stroke="rgba(215,246,255,.5)" fill="none"><circle r="26"/><path d="M0 -34 L6 0 L0 34 L-6 0 Z" fill="rgba(215,246,255,.15)"/><text y="-40" fill="rgba(215,246,255,.7)" stroke="none" font-size="13" text-anchor="middle" font-family="Menlo,monospace">N</text></g>
     <g transform="${scale}" font-family="Menlo,monospace" font-size="${MAPV ? 15 : 11}" fill="rgba(215,246,255,.7)"><rect width="111" height="5" fill="rgba(215,246,255,.6)"/><rect width="55.5" height="5" fill="#0b2230"/><text y="-7">0</text><text x="${MAPV ? 70 : 96}" y="-7">500 m</text></g>
   </g></svg>`;
@@ -428,6 +433,9 @@ function scanAnim(label) {
 }
 
 /* ================= briefing ================= */
+const BRIEF = 'Il cartello conosce in anticipo ogni nostra mossa: dentro la task force c\'è una TALPA.\n' +
+  'Abbiamo intercettato un messaggio cifrato partito dal suo telefono usa e getta.\n' +
+  'La finestra d\'attacco è aperta: appena si accorgerà di noi, proverà a fuggire.';
 let briefReady = false;
 async function startBrief() {
   state = 'brief'; briefReady = false;
@@ -437,9 +445,7 @@ async function startBrief() {
   const go = $('#brief-go'); go.classList.remove('in'); go.disabled = false;
   $$('#brief-steps li').forEach(li => li.classList.remove('in'));
   const el = $('#brief-txt'); el.textContent = ''; el.classList.add('cur');
-  const text = 'Il cartello conosce in anticipo ogni nostra mossa: dentro la task force c\'è una TALPA.\n' +
-    'Abbiamo intercettato un messaggio cifrato partito dal suo telefono usa e getta.\n' +
-    'La finestra d\'attacco è aperta: appena si accorgerà di noi, sparirà.';
+  const text = BRIEF;
   const sp = isMobile() ? 9 : 14;
   for (const ch of text) { if (state !== 'brief') return; el.textContent += ch; if (ch !== ' ' && Math.random() < .35) Snd.key(); await sleep(ch === '\n' ? 160 : sp); }
   el.classList.remove('cur');
@@ -452,7 +458,7 @@ function skipBrief() {
   setTimeout(() => {
     state = 'brief';
     $('#brief-txt').classList.remove('cur');
-    $('#brief-txt').textContent = 'Il cartello conosce in anticipo ogni nostra mossa: dentro la task force c\'è una TALPA.\nAbbiamo intercettato un messaggio cifrato partito dal suo telefono usa e getta.\nLa finestra d\'attacco è aperta: appena si accorgerà di noi, sparirà.';
+    $('#brief-txt').textContent = BRIEF;
     $$('#brief-steps li').forEach(li => li.classList.add('in'));
     $('#brief-go').classList.add('in'); briefReady = true;
   }, 30);
@@ -490,8 +496,8 @@ function limitEff() { return Math.min(R.limite, R.finestra * 60 - (R.S - R.A) / 
 function remaining() { return limitEff() - elapsed() - R.errors * R.penalita; }
 function newRun(r, t0) {
   return { token: r.token, pattuglia: r.pattuglia, prova: r.prova, A: r.A, S: r.S, limite: r.limite, penalita: r.penalita, finestra: r.finestra,
-    sc: r.sc, t0, errors: 0, phase: 0, done: [0, 0, 0], ended: false, busy: false, seq: 0, q: [], finito: null,
-    shift: 0, rot: 0, call: -1, bsel: null, asel: null, lastSec: null, intel: {} };
+    sc: r.sc, t0, errors: 0, phase: 0, done: [0, 0, 0, 0, 0], ended: false, busy: false, seq: 0, q: [], finito: null,
+    shift: 0, rot: 0, call: -1, bsel: null, pin: '', asel: null, psel: null, moleUid: null, lastSec: null, intel: {} };
 }
 function startMission(r, t0) {
   R = newRun(r, t0);
@@ -509,6 +515,8 @@ function enterMission(phase) {
   clearInterval(R.tick); R.tick = setInterval(tick, 200); tick();
   if (R.done[0]) { addIntel('Ora chiamata', esc(R.intel.ora), true); addIntel('Tatuaggio', `${R.intel.T.e} ${esc(R.intel.T.w.toLowerCase())}`, true); }
   if (R.done[1]) addIntel('Luogo agganciato', '📍 ' + esc(B(R.intel.edificio)[isMobile() ? 'corto' : 'nome']), true);
+  if (R.done[2] && R.intel.sms) { addIntel('Auto della talpa', intelAuto(), true); addIntel('Appuntamento', intelApp(), true); }
+  const mole = moleAg(); if (R.done[3] && mole) addIntel('Talpa', '🕵️ Ag. ' + esc(mole.n), true);
   setPhase(phase);
 }
 function tick() {
@@ -533,16 +541,20 @@ function penalty(msg) {
 function addIntel(label, value, quiet) {
   const ul = $('#intel'); const e = ul.querySelector('.empty'); if (e) e.remove();
   const li = document.createElement('li'); li.innerHTML = `<small>${esc(label)}</small><b>${value}</b>`; ul.appendChild(li);
+  ul.scrollLeft = ul.scrollWidth;
   if (!quiet) Snd.step();
 }
+const moleAg = () => R && R.moleUid ? R.sc.agenti.find(a => a.uid === R.moleUid) : null;
+const intelAuto = () => { const v = R.intel.sms && R.intel.sms.v; return v ? `${esc(v.e)} ${esc(String(v.w).toLowerCase())}` : '—'; };
+const intelApp = () => { const d = R.intel.sms && B(R.intel.sms.d); return d ? '📌 ' + esc(d[isMobile() ? 'corto' : 'nome']) : '—'; };
 function setPhase(n) {
   R.phase = n; R.busy = false;
   $$('#phases li').forEach(li => { const p = +li.dataset.p; li.className = p < n || R.done[p - 1] ? 'done' : p === n ? 'active' : ''; });
   const st = $('#stage');
   st.scrollTop = 0;
-  if (n === 1) st.innerHTML = phase1HTML(); else if (n === 2) st.innerHTML = phase2HTML(); else st.innerHTML = phase3HTML();
+  st.innerHTML = [phase1HTML, phase2HTML, phase3HTML, phase4HTML, phase5HTML][n - 1]();
   Snd.whoosh();
-  if (n === 1) bindPhase1(); else if (n === 2) bindPhase2(); else bindPhase3();
+  [bindPhase1, bindPhase2, bindPhase3, bindPhase4, bindPhase5][n - 1]();
 }
 function phaseDone(i) { R.done[i] = 1; $$('#phases li')[i].className = 'done'; }
 async function verifica(fase, valore) { return (await sha256(R.token + '|' + fase + '|' + valore)) === R.sc.h[fase - 1]; }
@@ -732,23 +744,104 @@ async function lockBld() {
   if (!R.ended) setPhase(3);
 }
 
-/* ---------- fase 3: identificazione ---------- */
+/* ---------- fase 3: sblocco del telefono ---------- */
+async function apriSms(hex, pin, token) {
+  const key = token + '|sms|' + pin, n = hex.length / 2, ks = [];
+  for (let i = 0; ks.length < n; i++) ks.push(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key + '|' + i))));
+  const b = new Uint8Array(n);
+  for (let k = 0; k < n; k++) b[k] = parseInt(hex.substr(k * 2, 2), 16) ^ ks[k];
+  return JSON.parse(new TextDecoder().decode(b));
+}
+const hl = t => esc(t).replace(/\[\[(.+?)\]\]/g, '<mark>$1</mark>');
 function phase3HTML() {
-  const sc = R.sc, ora = esc(R.intel.ora || '—');
+  const p = R.sc.pin, luogo = R.intel.edificio ? B(R.intel.edificio) : null, impronte = p.cifre.map(String);
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'];
+  return `<div class="phase pph">
+    <div class="ph-head"><div class="ph-num">03</div><div><h2>Sblocco</h2>
+      <p class="d-only">Il telefono usa e getta è stato recuperato${luogo ? ' a <b>' + esc(luogo.nome) + '</b>' : ''}, ma è bloccato da un <b>PIN di 4 cifre</b>. La Scientifica ha trovato le impronte su quattro tasti: ricava l'ordine dagli indizi e <b>sblocca</b> il telefono per leggere i messaggi.</p>
+      <p class="m-only"><b>PIN di 4 cifre</b>: le impronte dicono i tasti, gli indizi l'ordine.</p></div></div>
+    <div class="pk-grid">
+      <div class="pk-rep">
+        <h4>Rapporto della Scientifica</h4>
+        <div class="pk-prints"><span>Impronte sui tasti</span>${impronte.map(c => `<b>${esc(c)}</b>`).join('')}</div>
+        <ol class="pk-clues">${p.indizi.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+        <div class="pk-note">Ogni tasto è usato una sola volta · un PIN errato costa ${R.penalita} secondi</div>
+      </div>
+      <div class="phone"><div class="phone-in">
+        <div class="phone-bar"><span>${esc(R.sc.num)}</span><span id="pk-st">🔒</span></div>
+        <div class="pk-lock" id="pk-lock">
+          <div class="pk-title">Inserisci il PIN</div>
+          <div class="pk-dots" id="pk-dots"><i></i><i></i><i></i><i></i></div>
+          <div class="pk-pad">${keys.map(k => k === 'del' ? '<button type="button" class="pk-k fn" data-k="del" aria-label="cancella">⌫</button>'
+            : k === 'ok' ? '<button type="button" class="pk-k ok" data-k="ok" disabled>OK</button>'
+            : `<button type="button" class="pk-k${impronte.includes(k) ? ' smudge' : ''}" data-k="${k}">${k}</button>`).join('')}</div>
+        </div>
+        <div class="sms" id="sms" hidden></div>
+      </div></div>
+    </div></div>`;
+}
+function bindPhase3() {
+  R.pin = '';
+  $$('.pk-k').forEach(b => b.onclick = () => pinKey(b.dataset.k));
+}
+function pinDots() {
+  $$('#pk-dots i').forEach((d, i) => d.classList.toggle('on', i < R.pin.length));
+  const ok = $('.pk-k.ok'); if (ok) ok.disabled = R.pin.length !== 4;
+}
+function pinKey(k) {
+  if (!R || R.phase !== 3 || R.busy || R.ended) return;
+  if (k === 'ok') return unlockPhone();
+  if (k === 'del') { R.pin = R.pin.slice(0, -1); Snd.step(); return pinDots(); }
+  if (!/^\d$/.test(k) || R.pin.length >= 4) return;
+  R.pin += k; Snd.click(); pinDots();
+}
+async function unlockPhone() {
+  if (!R || R.phase !== 3 || R.busy || R.ended || R.pin.length !== 4) return;
+  R.busy = true;
+  const pin = R.pin, ok = await verifica(3, pin);
+  invia(3, pin);
+  if (!ok) {
+    R.busy = false; R.pin = ''; pinDots();
+    const d = $('#pk-dots'); d.classList.remove('bad'); void d.offsetWidth; d.classList.add('bad');
+    return penalty('PIN errato');
+  }
+  Snd.ok(); bodyFx('flash-ok');
+  let sms = null;
+  try { sms = await apriSms(R.sc.sms, pin, R.token); } catch (e) { sms = null; }
+  R.intel.sms = sms; R.intel.pin = pin;
+  phaseDone(2);
+  $('#pk-st').textContent = '🔓';
+  $('#pk-lock').hidden = true;
+  const el = $('#sms'); el.hidden = false;
+  el.innerHTML = `<div class="sms-h">Messaggi · telefono sbloccato</div>` +
+    (sms ? sms.m.map(([d, t], i) => `<div class="bb ${d ? 'me' : 'them'}" style="animation-delay:${.2 + i * .45}s">${hl(t)}</div>`).join('') : '<div class="bb them">—</div>');
+  if (isMobile()) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200);
+  await sleep(1200);
+  if (sms) { addIntel('Auto della talpa', intelAuto()); await sleep(400); addIntel('Appuntamento', intelApp()); }
+  await sleep(2800);
+  if (!R.ended) setPhase(4);
+}
+
+/* ---------- fase 4: identificazione ---------- */
+function phase4HTML() {
+  const sc = R.sc, ora = esc(R.intel.ora || '—'), v = R.intel.sms && R.intel.sms.v;
+  const tat = R.intel.T ? esc(R.intel.T.e + ' ' + R.intel.T.w.toLowerCase()) : '—';
+  const dove = R.intel.edificio ? esc(B(R.intel.edificio).corto) : '—';
   return `<div class="phase p3">
-    <div class="ph-head"><div class="ph-num">03</div><div><h2>Identificazione</h2>
-      <p class="d-only">Incrocia il dossier: la talpa ha il <b>tatuaggio</b> del messaggio <b>e</b> alle <b>${ora}</b> il suo GPS di servizio era nel <b>luogo agganciato</b>. Seleziona l'agente e procedi all'arresto.</p>
-      <p class="m-only">La talpa ha il tatuaggio <b>${R.intel.T ? esc(R.intel.T.e + ' ' + R.intel.T.w.toLowerCase()) : '—'}</b> e alle <b>${ora}</b> era a <b>${R.intel.edificio ? esc(B(R.intel.edificio).corto) : '—'}</b>.</p></div></div>
-    <div class="agents">${sc.agenti.map((a, i) => `<button type="button" class="agent" data-uid="${esc(a.uid)}" style="animation-delay:${i * 70}ms">
+    <div class="ph-head"><div class="ph-num">04</div><div><h2>Identificazione</h2>
+      <p class="d-only">Incrocia il dossier: la talpa ha il <b>tatuaggio</b> del messaggio, alle <b>${ora}</b> il suo GPS di servizio era nel <b>luogo agganciato</b> e guida l'<b>auto di servizio</b> citata negli SMS. Servono tutti e tre gli indizi: seleziona l'agente e smascheralo.</p>
+      <p class="m-only">Tatuaggio <b>${tat}</b> · alle <b>${ora}</b> a <b>${dove}</b> · auto <b>${v ? esc(v.e + ' ' + String(v.w).toLowerCase()) : '—'}</b></p></div></div>
+    <div class="agents">${sc.agenti.map((a, i) => `<button type="button" class="agent" data-uid="${esc(a.uid)}" style="animation-delay:${i * 60}ms">
       <span class="ph">${avatarSVG(a.av || {})}</span>
       <span class="info"><span class="nm">Ag. ${esc(a.n)}</span><span class="ag">${esc(a.a)} · ${esc(a.mat)}</span>
         <span class="row"><span>Tatuaggio</span><b><em>${esc(a.t.e)}</em>${esc(String(a.t.w).toLowerCase())}</b></span>
-        <span class="row"><span>GPS ore ${ora}</span><b><em class="m-only">📍</em>${esc((B(a.b) || {})[isMobile() ? 'corto' : 'nome'] || a.b)}</b></span></span>
+        <span class="row"><span>GPS ore ${ora}</span><b><em class="m-only">📍</em>${esc((B(a.b) || {})[isMobile() ? 'corto' : 'nome'] || a.b)}</b></span>
+        <span class="row"><span>Auto<i class="d-only"> di servizio</i></span><b><em>${esc(a.v ? a.v.e : '')}</em>${esc(a.v ? String(a.v.w).toLowerCase() : '—')}</b></span></span>
       <span class="stamp">Scagionato</span></button>`).join('')}</div>
-    <div class="p3-foot"><div class="selbox">Agente selezionato<b id="asel">—</b></div><button class="btn primary" id="a-lock" type="button" disabled>Arresta</button></div>
+    <div class="p3-foot"><div class="selbox">Agente selezionato<b id="asel">—</b></div><button class="btn primary" id="a-lock" type="button" disabled>Smaschera</button></div>
   </div>`;
 }
-function bindPhase3() {
+function bindPhase4() {
   R.asel = null;
   $$('.agent').forEach(el => el.onclick = () => {
     if (R.busy || el.classList.contains('out')) return;
@@ -760,26 +853,116 @@ function bindPhase3() {
   $('#a-lock').onclick = lockAgent;
 }
 async function lockAgent() {
-  if (!R || R.phase !== 3 || R.busy || R.ended || !R.asel) return;
+  if (!R || R.phase !== 4 || R.busy || R.ended || !R.asel) return;
   R.busy = true;
-  const uid = R.asel, ok = await verifica(3, uid);
-  const t = Math.round(elapsed() * 1000);
+  const uid = R.asel, ok = await verifica(4, uid);
+  invia(4, uid);
   const a = R.sc.agenti.find(x => x.uid === uid), el = $(`.agent[data-uid="${CSS.escape(uid)}"]`);
   if (!ok) {
-    invia(3, uid);
     R.busy = false;
     el.classList.remove('sel'); el.classList.add('out'); R.asel = null; $('#asel').textContent = '—'; $('#a-lock').disabled = true;
     return penalty('Agente scagionato: alibi confermato');
   }
-  R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger');
-  invia(3, uid, { t });
-  R.done[2] = 1; R.moleUid = uid;
-  Snd.win(); bodyFx('flash-ok');
+  R.moleUid = uid;
+  Snd.ok(); bodyFx('flash-ok');
   el.classList.remove('sel'); el.classList.add('mole'); el.querySelector('.stamp').textContent = 'Talpa';
   $$('.agent').forEach(x => { if (x !== el) x.classList.add('out'); });
   $('#a-lock').disabled = true;
-  phaseDone(2);
-  addIntel('Talpa identificata', '🕵️ Ag. ' + esc(a.n));
+  phaseDone(3);
+  addIntel('Talpa', '🕵️ Ag. ' + esc(a.n));
+  await sleep(900);
+  toast('Allarme: la talpa è in fuga!', 'err'); Snd.err();
+  await sleep(1600);
+  if (!R.ended) setPhase(5);
+}
+
+/* ---------- fase 5: cattura ---------- */
+function phase5HTML() {
+  const f = R.sc.fuga, sms = R.intel.sms || {}, mole = moleAg(), dest = sms.d ? B(sms.d) : null;
+  return `<div class="phase p5">
+    <div class="ph-head"><div class="ph-num">05</div><div><h2>Cattura</h2>
+      <p class="d-only">La talpa${mole ? ', Ag. ' + esc(mole.n) + ',' : ''} è in fuga verso l'<b>appuntamento</b> degli SMS. Le telecamere l'hanno vista passare due volte: chiudi il <b>posto di blocco</b> sulla strada che sta per percorrere.</p>
+      <p class="m-only">La talpa fugge verso <b>${dest ? esc(dest.corto) : '—'}</b>: vista da 2 telecamere. Tocca il <b>posto di blocco</b> giusto.</p></div></div>
+    <div class="p2-grid">
+      <div class="map-wrap" id="map-wrap"></div>
+      <div class="calllog glass">
+        <h4>Fuga in corso</h4>
+        <div class="fuga">
+          <div><small>📷 4 min fa</small><b>${esc(B(f.cam[0])[isMobile() ? 'corto' : 'nome'])}</b></div>
+          <div><small>📷 1 min fa</small><b>${esc(B(f.cam[1])[isMobile() ? 'corto' : 'nome'])}</b></div>
+          <div class="dst"><small>📌 Appuntamento</small><b>${dest ? esc(dest[isMobile() ? 'corto' : 'nome']) : '—'}</b></div>
+        </div>
+        <div class="lockbar"><div class="selbox">Posto di blocco<b id="psel">—</b></div>
+        <button class="btn primary" id="p-lock" type="button" disabled>Blocca</button></div>
+      </div>
+    </div></div>`;
+}
+const NS = 'http://www.w3.org/2000/svg';
+function renderFuga() {
+  const wrap = $('#map-wrap'); if (!wrap) return;
+  wrap.innerHTML = mapSVG(true) + '<div class="sweep"></div>';
+  wrap.classList.toggle('portrait', MAPV);
+  const f = R.sc.fuga, [X, Y] = f.cam, v = R.intel.sms && R.intel.sms.v, S = MAPV ? 1.35 : 1;
+  $('#trail').innerHTML = `<path d="${roadPath(X, Y)}" class="trail"/>`;
+  const badge = (id, txt) => { const [x, y] = MP(B(id).x, B(id).y); return `<g class="cam" transform="translate(${x} ${y - 34 * S}) scale(${S})"><rect x="-40" y="-13" width="80" height="26" rx="6"/><text y="5">📷 ${txt}</text></g>`; };
+  $('#cams').innerHTML = badge(X, '4′ fa') + badge(Y, '1′ fa');
+  $('#posts').innerHTML = f.posti.map((p, i) => {
+    const [x, y] = MP(...roadPt(roadIdx(p.a, p.b), .5));
+    return `<g class="post" data-uid="${esc(p.uid)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${S})"><circle class="hit" r="36"/>
+      <circle class="halo" r="22"/><path class="shield" d="M0 -18 L15 -11 V2 C15 11 8 16 0 19 C-8 16 -15 11 -15 2 V-11 Z"/><text y="5">${i + 1}</text></g>`;
+  }).join('');
+  const [cx, cy] = MP(B(Y).x, B(Y).y);
+  $('#car').innerHTML = `<g class="carg" transform="translate(${cx} ${cy})"><g class="carb" transform="scale(${S})"><circle r="17"/><text y="6">${esc(v ? v.e : '🚙')}</text></g></g>`;
+  $$('#map .post').forEach(el => el.onclick = () => selectPost(el.dataset.uid));
+  if (R.psel) $$('#map .post').forEach(el => el.classList.toggle('sel', el.dataset.uid === R.psel));
+  (R.postOut || []).forEach(u => { const el = $(`#map .post[data-uid="${CSS.escape(u)}"]`); if (el) el.classList.add('out'); });
+}
+function bindPhase5() {
+  R.psel = null; R.postOut = [];
+  renderFuga();
+  $('#p-lock').onclick = lockPost;
+}
+function selectPost(uid) {
+  if (!R || R.busy || R.phase !== 5 || (R.postOut || []).includes(uid)) return;
+  R.psel = uid; Snd.click();
+  $$('#map .post').forEach(el => el.classList.toggle('sel', el.dataset.uid === uid));
+  const i = R.sc.fuga.posti.findIndex(p => p.uid === uid), p = R.sc.fuga.posti[i], k = isMobile() ? 'corto' : 'nome';
+  $('#psel').textContent = `${i + 1} · ${B(p.a)[k]} – ${B(p.b)[k]}`;
+  $('#p-lock').disabled = false;
+}
+async function lockPost() {
+  if (!R || R.phase !== 5 || R.busy || R.ended || !R.psel) return;
+  R.busy = true;
+  const uid = R.psel, ok = await verifica(5, uid);
+  const t = Math.round(elapsed() * 1000);
+  const el = $(`#map .post[data-uid="${CSS.escape(uid)}"]`);
+  if (!ok) {
+    invia(5, uid);
+    R.busy = false; R.postOut.push(uid); R.psel = null;
+    if (el) { el.classList.remove('sel'); el.classList.add('bad', 'out'); setTimeout(() => el.classList.remove('bad'), 900); }
+    $('#psel').textContent = '—'; $('#p-lock').disabled = true;
+    return penalty('Posto di blocco a vuoto: la talpa non passa di lì');
+  }
+  R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger');
+  invia(5, uid, { t });
+  R.done[4] = 1; phaseDone(4);
+  $('#p-lock').disabled = true;
+  if (el) { el.classList.remove('sel'); el.classList.add('win'); }
+  // l'auto percorre la strada fino al posto di blocco
+  const p = R.sc.fuga.posti.find(x => x.uid === uid), Y = R.sc.fuga.cam[1], D = Y === p.a ? p.b : p.a;
+  const ri = roadIdx(Y, D), t0 = ROADS[ri][0] === Y ? 0 : 1, car = $('#car .carg'), T0 = performance.now(), DUR = 1400;
+  Snd.whoosh();
+  await new Promise(res => {
+    const an = now => {
+      const k = Math.min(1, (now - T0) / DUR), e = 1 - Math.pow(1 - k, 2), tt = t0 + (.5 - t0) * e, [x, y] = MP(...roadPt(ri, tt));
+      if (car) car.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+      if (k < 1) requestAnimationFrame(an); else res();
+    };
+    requestAnimationFrame(an);
+  });
+  Snd.win(); bodyFx('flash-ok');
+  const lk = document.createElement('div'); lk.className = 'lockon'; lk.innerHTML = '<div>Talpa catturata</div>'; $('#map-wrap').appendChild(lk);
+  const mole = moleAg(); addIntel('Arresto', '🚔 ' + (mole ? 'Ag. ' + esc(mole.n) : 'eseguito'));
   await sleep(2000);
   attendiEsito();
 }
@@ -839,16 +1022,16 @@ function showResult(f) {
   $('#result').innerHTML = `
     <div class="r-kicker">Pattuglia ${esc(f.pattuglia)}${f.prova ? ' · collaudo' : ''}</div>
     <h2>${ok ? 'Operazione conclusa' : 'Tempo scaduto'}</h2>
-    <div class="r-stamp ${ok ? 'win' : 'lose'}">${ok ? 'Talpa smascherata' : 'Missione incompleta'}</div>
+    <div class="r-stamp ${ok ? 'win' : 'lose'}">${ok ? 'Talpa catturata' : 'Missione incompleta'}</div>
     ${mole ? `<div class="r-mole"><div class="ph">${avatarSVG(mole.av || {})}</div><div><small>In stato di arresto</small><b>Ag. ${esc(mole.n)}</b><br><span class="r-mat">${esc(mole.a)} · ${esc(mole.mat)}</span></div></div>` : ''}
     <div class="r-stats">
       <div><small>Tempo prova</small><b>${fmtMs(f.tp)}</b></div>
       <div><small>Errori</small><b class="${f.errori ? 'r' : 'g'}">${f.errori}</b></div>
-      <div><small>Prove superate</small><b class="${ok ? 'g' : 'a'}">${f.fasi.filter(Boolean).length}/3</b></div>
+      <div><small>Prove superate</small><b class="${ok ? 'g' : 'a'}">${f.fasi.filter(Boolean).length}/${f.fasi.length}</b></div>
       <div><small>Punti OBJ 7</small><b class="g">${f.totale}</b><span class="r-split">${f.punti} + bonus ${f.bonus}</span></div>
     </div>
     <div class="r-times"><span>Apertura finestra <b>${esc(f.apertura)}</b></span><span>Inizio <b>${esc(f.inizio)}</b></span><span>Fine <b>${esc(f.fine)}</b></span></div>
-    <div class="r-note">Tempo comprensivo di ${f.penalita} s di penalità · bonus di 10 pt per ogni minuto intero risparmiato sulla finestra d'attacco di ${f.finestra}′ (usati ${fmtMs(f.tf)})<br>Risultato registrato · mostrare questa schermata all'arbitro</div>
+    <div class="r-note">Tempo comprensivo di ${f.penalita} s di penalità · bonus per ogni minuto intero risparmiato sulla finestra d'attacco di ${f.finestra}′ (usati ${fmtMs(f.tf)})<br>Risultato registrato · mostrare questa schermata all'arbitro</div>
     <button class="btn primary" id="r-close" type="button">Chiudi sessione</button>`;
   show('s-result');
   if (ok) { Snd.win(); confetti(); } else Snd.lose();
@@ -888,12 +1071,15 @@ async function riprendi(saved) {
   const at = performance.now();
   const r = Object.assign({}, res);
   const nr = newRun(r, at - (r.ora - r.S));
-  nr.seq = Math.max(saved.seq || 0, res.seq || 0); nr.errors = res.errori || 0; nr.done = res.fasi || [0, 0, 0];
-  if (res.svelato && res.svelato.chiave != null) { const v = svela(r.sc.cifrato, res.svelato.chiave); nr.intel.ora = v.ora; nr.intel.T = v.T; }
-  if (res.svelato && res.svelato.edificio) nr.intel.edificio = res.svelato.edificio;
+  nr.seq = Math.max(saved.seq || 0, res.seq || 0); nr.errors = res.errori || 0; nr.done = res.fasi || [0, 0, 0, 0, 0];
+  const sv = res.svelato || {};
+  if (sv.chiave != null) { const v = svela(r.sc.cifrato, sv.chiave); nr.intel.ora = v.ora; nr.intel.T = v.T; }
+  if (sv.edificio) nr.intel.edificio = sv.edificio;
+  if (sv.pin) { nr.intel.pin = sv.pin; try { nr.intel.sms = await apriSms(r.sc.sms, sv.pin, r.token); } catch (e) { nr.intel.sms = null; } }
+  if (sv.talpa) nr.moleUid = sv.talpa;
   R = nr; persist();
   if (res.finito) { R.ended = true; R.finito = res.finito; return showResult(res.finito); }
-  const phase = R.done[0] ? (R.done[1] ? 3 : 2) : 1;
+  const phase = R.done.indexOf(0) + 1 || R.done.length;
   enterMission(phase);
 }
 
@@ -906,6 +1092,11 @@ document.addEventListener('keydown', e => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); setShift(R.shift + 1); }
     if (e.key === 'Enter') lockCipher();
   }
+  if (state === 'mission' && R && R.phase === 3) {
+    if (/^\d$/.test(e.key)) { e.preventDefault(); pinKey(e.key); }
+    if (e.key === 'Backspace') { e.preventDefault(); pinKey('del'); }
+    if (e.key === 'Enter') { e.preventDefault(); pinKey('ok'); }
+  }
 });
 $('#s-boot').addEventListener('click', startBoot);
 $('#login-form').addEventListener('submit', doLogin);
@@ -917,7 +1108,11 @@ window.addEventListener('beforeunload', e => { if (state === 'mission' || state 
 let rzT = 0;
 addEventListener('resize', () => {
   clearTimeout(rzT);
-  rzT = setTimeout(() => { if (state === 'mission' && R && R.phase === 2 && !R.done[1] && $('#map-wrap') && MAPV !== isPortraitMap()) renderMap(); }, 200);
+  rzT = setTimeout(() => {
+    if (state !== 'mission' || !R || !$('#map-wrap') || MAPV === isPortraitMap()) return;
+    if (R.phase === 2 && !R.done[1]) renderMap();
+    if (R.phase === 5 && !R.done[4]) renderFuga();
+  }, 200);
 });
 initStatic();
 if (!CFG.api) console.warn('TALPA_CONFIG.api non impostato');
