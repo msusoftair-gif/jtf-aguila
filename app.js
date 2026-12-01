@@ -366,7 +366,7 @@ async function startBoot() {
 }
 function toLogin(keep = false) {
   state = 'login'; show('s-login');
-  if (!keep) { $('#pid').value = ''; $('#ppin').value = ''; $('#pcod').value = ''; }
+  if (!keep) { $('#pid').value = ''; $('#pcod').value = ''; }
   $('#login-err').textContent = '';
   $('#login-go').disabled = false;
   if (!isMobile()) setTimeout(() => $('#pid').focus(), 300);
@@ -377,15 +377,14 @@ let LOGIN = null;
 async function doLogin(ev) {
   if (ev) ev.preventDefault();
   if (state !== 'login') return;
-  const pattuglia = $('#pid').value.trim(), pin = $('#ppin').value.trim(), codice = $('#pcod').value.trim();
+  const pattuglia = $('#pid').value.trim(), codice = $('#pcod').value.trim();
   if (!pattuglia) return loginErr('Inserire il nome della pattuglia');
-  if (!pin) return loginErr('Inserire il PIN della pattuglia');
   if (!codice) return loginErr('Inserire il codice dato dall\'arbitro');
   if (!CFG.api) return loginErr('Terminale non collegato al server');
   $('#login-go').disabled = true; Snd.click();
   document.activeElement && document.activeElement.blur && document.activeElement.blur();
   state = 'scan';
-  const req = post({ azione: 'login', pattuglia, pin, codice }, 25000).then(r => r, () => null);
+  const req = post({ azione: 'login', pattuglia, codice }, 25000).then(r => r, () => null);
   const anim = scanAnim(pattuglia.toUpperCase());
   const res = await req;
   if (!res || !res.ok) {
@@ -1100,8 +1099,7 @@ document.addEventListener('keydown', e => {
 });
 $('#s-boot').addEventListener('click', startBoot);
 $('#login-form').addEventListener('submit', doLogin);
-$('#pid').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#ppin').focus(); } });
-$('#ppin').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pcod').focus(); } });
+$('#pid').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pcod').focus(); } });
 $('#brief-go').addEventListener('click', startCountdown);
 $('#s-brief').addEventListener('click', e => { if (!e.target.closest('#brief-go')) skipBrief(); });
 window.addEventListener('beforeunload', e => { if (state === 'mission' || state === 'sending') { e.preventDefault(); e.returnValue = ''; } });
