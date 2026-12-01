@@ -212,6 +212,14 @@ body.flash-err::after{background:rgba(255,59,92,.25)}
 @keyframes intelIn{from{opacity:0;transform:translateX(30px);filter:brightness(3)}to{opacity:1;transform:none;filter:none}}
 .intel-foot{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--mut)}
 .intel-foot b{color:var(--rd);font-size:16px;margin-left:6px}
+.snd-tg{margin-top:10px;align-self:flex-start;display:flex;align-items:center;gap:8px;background:none;border:1px solid var(--line2);border-radius:8px;
+  color:var(--cy);padding:6px 10px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;cursor:pointer}
+.snd-tg svg{width:18px;height:18px;flex:none}
+.snd-tg .off{display:none}
+.snd-tg.muted{color:var(--mut);border-color:var(--line)}
+.snd-tg.muted .on{display:none}
+.snd-tg.muted .off{display:block}
+.snd-tg[hidden]{display:none}
 
 .ph-head{display:flex;gap:18px;align-items:center;margin-bottom:16px}
 .ph-num{font-family:var(--head);font-weight:800;font-size:54px;line-height:1;color:transparent;-webkit-text-stroke:1.5px var(--cy);text-shadow:0 0 30px rgba(60,240,255,.35)}
@@ -537,6 +545,8 @@ body.flash-err::after{background:rgba(255,59,92,.25)}
   .intel li.empty{font-size:10px;padding:8px 6px}
   .intel-foot{margin:0;padding:0 0 0 10px;border-top:0;border-left:1px solid var(--line);font-size:9px;letter-spacing:.14em;white-space:nowrap;text-align:center}
   .intel-foot b{display:block;margin:0;font-size:18px}
+  .snd-tg{margin:0;padding:7px;flex:none;align-self:center}
+  .snd-tg span{display:none}
 
   .ph-head{gap:0;margin-bottom:10px}
   .ph-num,.ph-head h2{display:none}

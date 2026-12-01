@@ -25,14 +25,25 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) { /* idem */ } }
 };
 const RUNKEY = 'jtf_aguila_run';
+const AUDIOKEY = 'jtf_aguila_audio';
 
 /* ================= audio (sintetizzato) ================= */
 const Snd = (() => {
-  let ctx = null, on = !!CFG.audio;
+  let ctx = null, on = !!CFG.audio && store.get(AUDIOKEY) !== false, sbloccato = false;
   const ac = () => {
-    if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ctx = null; } }
-    if (ctx && ctx.state === 'suspended') ctx.resume();
+    if (!ctx) {
+      // iPhone (iOS 17+): suona anche con l'interruttore del silenzioso
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* non supportato */ }
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ctx = null; }
+    }
+    if (ctx && ctx.state !== 'running' && !document.hidden) { try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* riprova al prossimo tocco */ } }
     return ctx;
+  };
+  // sblocco iOS: un suono vuoto riprodotto dentro un tocco dello schermo
+  const unlock = () => {
+    const c = ac(); if (!c || sbloccato) return c;
+    try { const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, 22050); s.connect(c.destination); s.start(0); sbloccato = true; } catch (e) { /* riprova */ }
+    return c;
   };
   const tone = (f, d = .08, type = 'sine', v = .08, when = 0, to = null) => {
     const c = ac(); if (!c || !on) return;
@@ -49,7 +60,8 @@ const Snd = (() => {
   };
   const buzz = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* niente vibrazione */ } };
   return {
-    unlock: ac,
+    unlock,
+    get ctx() { return ctx; },
     key: () => tone(1700 + Math.random() * 600, .02, 'square', .012),
     click: () => { tone(880, .05, 'triangle', .05); buzz(8); },
     step: () => tone(520, .03, 'square', .025),
@@ -61,9 +73,115 @@ const Snd = (() => {
     whoosh: () => noise(.35, .04),
     win: () => { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, .45, 'triangle', .07, i * .11)); buzz([40, 30, 40, 30, 120]); },
     lose: () => { [440, 349, 262, 196].forEach((f, i) => tone(f, .4, 'sawtooth', .05, i * .16)); buzz(200); },
-    get on() { return on; }, set on(v) { on = !!v; }
+    get on() { return on; }, set on(v) { on = !!v; store.set(AUDIOKEY, on); }
   };
 })();
+
+/* ================= sottofondo d'atmosfera ================= */
+// Musica di tensione generata qui con Web Audio: nessun file audio, nessun diritto d'autore, funziona offline.
+// Bordone grave che respira, battito cardiaco, ticchettio, accordo dissonante che cambia ogni 16 battiti,
+// fruscio e chirp radio. Loop senza fine; con livello → 1 (ultimo minuto) accelera e si apre.
+// Funziona anche con OfflineAudioContext (anteprima e collaudo): programma(fino) prepara gli eventi fino a «fino».
+function atmosfera(c, out, vol = .2) {
+  const T0 = c.currentTime, fonti = [], rnd = Math.random;
+  const comp = c.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4;
+  const bus = c.createGain(); bus.gain.setValueAtTime(0, T0); bus.gain.linearRampToValueAtTime(vol, T0 + 3);
+  bus.connect(comp).connect(out);
+  const osc = (type, f, dest, g) => {
+    const o = c.createOscillator(), v = c.createGain(); o.type = type; o.frequency.value = f; v.gain.value = g;
+    o.connect(v).connect(dest); o.start(T0); fonti.push(o); return o;
+  };
+  const rumore = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), rd = rumore.getChannelData(0);
+  for (let i = 0; i < rd.length; i++) rd[i] = rnd() * 2 - 1;
+  const env = (g, t, a, picco, d) => { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(picco, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); };
+  // bordone: seghe a 55 Hz leggermente stonate + 110 Hz, passa-basso che respira (udibile anche dal telefono)
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 5;
+  const bord = c.createGain(); bord.gain.value = .2; lp.connect(bord).connect(bus);
+  osc('sawtooth', 55, lp, .5); osc('sawtooth', 55.4, lp, .5); osc('sawtooth', 110.3, lp, .3);
+  osc('sine', .07, lp.frequency, 250);
+  // accordo dissonante (tritono + seconda minore) con tremolo lento
+  const pad = c.createGain(); pad.gain.value = .55; pad.connect(bus); osc('sine', .21, pad.gain, .4);
+  const note = [osc('triangle', 220, pad, .06), osc('triangle', 311.13, pad, .045), osc('triangle', 233.08, pad, .03)];
+  const ACCORDI = [[220, 311.13, 233.08], [207.65, 293.66, 220], [196, 277.18, 207.65], [233.08, 329.63, 246.94]];
+  // fruscio radio continuo
+  const fr = c.createBufferSource(); fr.buffer = rumore; fr.loop = true; fonti.push(fr);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = .9;
+  const frg = c.createGain(); frg.gain.value = .018; fr.connect(bp).connect(frg).connect(bus); fr.start(T0);
+  const colpo = (t, k) => {   // battito: tonfo grave + armonica per gli altoparlanti piccoli
+    for (const [f0, f1, tipo, picco] of [[95, 45, 'sine', .35 * k], [190, 90, 'triangle', .25 * k]]) {
+      const o = c.createOscillator(), g = c.createGain(); o.type = tipo;
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + .16);
+      env(g, t, .006, picco, .24); o.connect(g).connect(bus); o.start(t); o.stop(t + .32);
+    }
+  };
+  const tic = (t, picco) => {
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = rumore; f.type = 'highpass'; f.frequency.value = 6000; env(g, t, .002, picco, .035);
+    s.connect(f).connect(g).connect(bus); s.start(t, rnd() * 1.5, .06);
+  };
+  const chirp = t => {        // radio: due bip ascendenti e uno sbuffo di rumore
+    for (let i = 0; i < 2; i++) {
+      const o = c.createOscillator(), g = c.createGain(), u = t + i * .09; o.type = 'square';
+      o.frequency.setValueAtTime(1500 + i * 300, u); o.frequency.exponentialRampToValueAtTime(2400 + i * 300, u + .06);
+      env(g, u, .004, .02, .06); o.connect(g).connect(bus); o.start(u); o.stop(u + .12);
+    }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = rumore; f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 1.5; env(g, t + .2, .01, .05, .3);
+    s.connect(f).connect(g).connect(bus); s.start(t + .2, rnd(), .4);
+  };
+  let liv = 0, prossimo = T0 + .5, n = 0, chirpT = T0 + 5 + rnd() * 5, fermata = false;
+  return {
+    programma(fino) {
+      if (fermata) return;
+      if (prossimo < c.currentTime - .05) prossimo = c.currentTime + .05;   // dopo una pausa: niente raffica di colpi arretrati
+      while (prossimo < fino) {
+        const p = 60 / (64 + 52 * liv), t = prossimo;
+        colpo(t, 1); colpo(t + Math.min(.26, .3 * p), .55);
+        tic(t, .05); tic(t + p / 2, .022);
+        if (liv > .5) { tic(t + p / 4, .014); tic(t + 3 * p / 4, .014); }
+        if (n % 16 === 0) ACCORDI[(n / 16) % ACCORDI.length].forEach((f, i) => note[i].frequency.setTargetAtTime(f, t, .5));
+        if (t >= chirpT) { chirp(t + p / 4); chirpT = t + 7 + rnd() * 8; }
+        n++; prossimo += p;
+      }
+    },
+    livello(x) {
+      x = Math.max(0, Math.min(1, x)); if (Math.abs(x - liv) < .02) return; liv = x;
+      const t = c.currentTime; lp.frequency.setTargetAtTime(600 + 700 * x, t, .4); bord.gain.setTargetAtTime(.2 + .08 * x, t, .4);
+    },
+    ferma(dissolvenza = 1.2) {
+      if (fermata) return; fermata = true;
+      const t = c.currentTime;
+      bus.gain.cancelScheduledValues(t); bus.gain.setValueAtTime(bus.gain.value, t); bus.gain.linearRampToValueAtTime(0, t + dissolvenza);
+      for (const f of fonti) { try { f.stop(t + dissolvenza + .1); } catch (e) { /* già ferma */ } }
+      setTimeout(() => { try { comp.disconnect(); } catch (e) { /* ok */ } }, (dissolvenza + .5) * 1000);
+    }
+  };
+}
+// sottofondo della prova: parte con la missione, si ferma alla fine; segue il tasto audio
+const Atmo = (() => {
+  let a = null, timer = 0, voluta = false;
+  const accendi = () => {
+    if (a || !voluta || !Snd.on) return;
+    const c = Snd.unlock(); if (!c) return;
+    try { a = atmosfera(c, c.destination); } catch (e) { a = null; return; }
+    const giro = () => { if (a) a.programma(c.currentTime + .5); };
+    giro(); timer = setInterval(giro, 120);
+  };
+  const spegni = () => { if (!a) return; clearInterval(timer); a.ferma(); a = null; };
+  return {
+    avvia() { voluta = true; accendi(); },
+    ferma() { voluta = false; spegni(); },
+    aggiorna() { if (Snd.on) accendi(); else spegni(); },
+    livello(x) { if (a) a.livello(x); },
+    get attiva() { return !!a; }
+  };
+})();
+// ogni tocco riattiva l'audio (sblocco iOS, dopo una chiamata o il blocco schermo)
+['touchend', 'pointerdown', 'keydown'].forEach(t => document.addEventListener(t, () => { if (Snd.on) Snd.unlock(); }, { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => {
+  const c = Snd.ctx; if (!c) return;
+  if (document.hidden) { if (c.state === 'running') { try { c.suspend().catch(() => {}); } catch (e) { /* ok */ } } } else if (Snd.on) Snd.unlock();
+});
 
 /* ================= sfondo animato ================= */
 (() => {
@@ -511,6 +629,7 @@ function enterMission(phase) {
   $('#timer').className = 'timer';
   show('s-mission');
   keepAwake(true);
+  syncSnd(); Atmo.avvia();
   clearInterval(R.tick); R.tick = setInterval(tick, 200); tick();
   if (R.done[0]) { addIntel('Ora chiamata', esc(R.intel.ora), true); addIntel('Tatuaggio', `${R.intel.T.e} ${esc(R.intel.T.w.toLowerCase())}`, true); }
   if (R.done[1]) addIntel('Luogo agganciato', '📍 ' + esc(B(R.intel.edificio)[isMobile() ? 'corto' : 'nome']), true);
@@ -526,6 +645,7 @@ function tick() {
   $('#tr-fg').style.strokeDashoffset = (176 * (1 - frac)).toFixed(1);
   const t = $('#timer'); t.classList.toggle('warn', rem <= 60 && rem > 20); t.classList.toggle('crit', rem <= 20);
   document.body.classList.toggle('danger', rem <= 10);
+  Atmo.livello(rem <= 60 ? 1 - Math.max(0, rem) / 60 : 0);
   if (s !== R.lastSec) { R.lastSec = s; if (rem <= 20 && rem > 0) Snd.tick(); }
   if (rem <= 0) timeUp();
 }
@@ -942,7 +1062,7 @@ async function lockPost() {
     $('#psel').textContent = '—'; $('#p-lock').disabled = true;
     return penalty('Posto di blocco a vuoto: la talpa non passa di lì');
   }
-  R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger');
+  R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger'); Atmo.ferma();
   invia(5, uid, { t });
   R.done[4] = 1; phaseDone(4);
   $('#p-lock').disabled = true;
@@ -969,7 +1089,7 @@ async function lockPost() {
 /* ---------- fine ---------- */
 function timeUp() {
   if (!R || R.ended) return;
-  R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger');
+  R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger'); Atmo.ferma();
   Snd.lose(); bodyFx('flash-err');
   toast('Tempo scaduto', 'err');
   enqueue({ azione: 'scaduto' });
@@ -997,7 +1117,7 @@ function attendiEsito() {
 }
 function onFinito() {
   if (!R || !R.finito || state === 'resume') return;
-  if (!R.ended) { R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger'); }
+  if (!R.ended) { R.ended = true; clearInterval(R.tick); document.body.classList.remove('danger'); Atmo.ferma(); }
   if (!waitingEsito && state === 'mission' && R.finito.esito === 'SUPERATA') return; // l'animazione dell'arresto è in corso
   $('#net').classList.remove('on', 'send');
   waitingEsito = false;
@@ -1014,7 +1134,7 @@ function confetti() {
   }
 }
 function showResult(f) {
-  clearInterval(esitoT);
+  clearInterval(esitoT); Atmo.ferma();
   state = 'result'; keepAwake(false);
   const ok = f.esito === 'SUPERATA';
   const mole = ok && R && R.moleUid ? R.sc.agenti.find(a => a.uid === R.moleUid) : null;
@@ -1038,11 +1158,13 @@ function showResult(f) {
 }
 function chiudiSessione() {
   if (R) clearInterval(R.tick);
+  Atmo.ferma();
   R = null; LOGIN = null; store.del(RUNKEY); keepAwake(false);
   toLogin();
 }
 function annullata(msg) {
   if (R) clearInterval(R.tick);
+  Atmo.ferma();
   R = null; LOGIN = null; store.del(RUNKEY); keepAwake(false); document.body.classList.remove('danger');
   $('#net').classList.remove('on', 'send');
   toLogin();
@@ -1101,6 +1223,9 @@ $('#s-boot').addEventListener('click', startBoot);
 $('#login-form').addEventListener('submit', doLogin);
 $('#pid').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pcod').focus(); } });
 $('#brief-go').addEventListener('click', startCountdown);
+function syncSnd() { const b = $('#m-snd'); b.classList.toggle('muted', !Snd.on); b.setAttribute('aria-pressed', String(Snd.on)); }
+$('#m-snd').addEventListener('click', () => { Snd.on = !Snd.on; syncSnd(); Atmo.aggiorna(); if (Snd.on) Snd.click(); });
+if (!CFG.audio) $('#m-snd').hidden = true;
 $('#s-brief').addEventListener('click', e => { if (!e.target.closest('#brief-go')) skipBrief(); });
 window.addEventListener('beforeunload', e => { if (state === 'mission' || state === 'sending') { e.preventDefault(); e.returnValue = ''; } });
 let rzT = 0;
@@ -1114,5 +1239,6 @@ addEventListener('resize', () => {
 });
 initStatic();
 if (!CFG.api) console.warn('TALPA_CONFIG.api non impostato');
-window.__talpa = { get R() { return R; }, get state() { return state; } };
+window.__talpa = { get R() { return R; }, get state() { return state; }, atmosfera,
+  get audio() { return { on: Snd.on, atmo: Atmo.attiva, ctx: Snd.ctx ? Snd.ctx.state : 'nessuno' }; } };
 })();
